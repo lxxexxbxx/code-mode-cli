@@ -50,6 +50,14 @@ class Shapes(unittest.TestCase):
                     found.append(c)
         self.assertEqual(found, ["mycli gl jobs web 1", "ls -la /x"])
 
+    def test_codex_store_load(self):
+        stored = {}
+        for m in mine.JS_STORE.finditer('store("db",`mysql -h127.0.0.1 shop -e `);x()'):
+            stored[m.group(1)] = mine.js_literal(m)
+        cmds = [stored[m.group(1)] + mine.js_literal(m)
+                for m in mine.JS_LOAD.finditer('tools.exec_command({cmd:load("db")+`"SELECT 1"`})')]
+        self.assertEqual(cmds, ['mysql -h127.0.0.1 shop -e "SELECT 1"'])
+
     def test_noise_dropped(self):
         self.assertEqual(shapes("cd /tmp && ls | grep x && git status"), ["git status"])
 
