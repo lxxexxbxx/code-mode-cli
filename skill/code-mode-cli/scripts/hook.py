@@ -2,9 +2,12 @@
 """Claude Code PreToolUse (Bash) hook: refuse raw commands that your CLI already covers.
 
 Rules file (default ~/.config/code-mode-cli/rules.json, override with CODE_MODE_RULES):
-  [{"tool": "mycli gl", "raw": "curl[^\\n]*/api/v4/", "message": "use mycli gl ...", "block": true}]
-- A command matching `raw` that does not call `tool` is refused when block is true,
-  and `message` is shown to the agent.
+  [{"tool": "mycli db", "raw": "^(sqlite3|psql|mysql)\\b", "message": "use mycli db q ...", "block": true}]
+- `raw` is a regex matched against each sub-command (split on && ; | and newlines, heredoc bodies
+  and comments ignored) and against its shape as `mine.py top` prints it, e.g. "curl GET api/projects/P/jobs/N".
+  A match that does not call `tool` is refused when block is true, and `message` is shown to the agent.
+  Anchor patterns (^ or (?:^|[\\s;&|(])) so text that only mentions a command, e.g. in a sed or grep
+  argument, is not refused.
 - A command carrying `# raw-ok: <what the CLI lacks>` (at the end of the line) runs anyway.
   `mine.py review` collects those reasons as the next features to add.
 - Rules with block false, a missing rules file or an unreadable one block nothing.
@@ -25,9 +28,13 @@ def main():
     cmd = (event.get("tool_input") or {}).get("command") or ""
     if event.get("tool_name") != "Bash" or not cmd or "raw-ok" in cmd:
         return 0
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from mine import matches
+    except Exception:
+        return 0
     for r in rules:
-        tool = re.compile(r"(?:^|[\s;&|(`'\"])" + re.escape(r["tool"]) + r"(?:\s|$)")
-        if r.get("block") and re.search(r["raw"], cmd) and not tool.search(cmd):
+        if r.get("block") and matches(r, cmd):
             print(json.dumps({"hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "deny",

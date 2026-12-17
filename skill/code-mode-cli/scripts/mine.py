@@ -30,9 +30,14 @@ MULTI = {"git": 1, "docker": 1, "kubectl": 1, "gh": 2, "glab": 2, "systemctl": 1
          "uv": 1, "pip": 1, "aws": 2, "helm": 1, "terraform": 1, "go": 1, "cargo": 1,
          "pnpm": 1, "yarn": 1, "codex": 1, "claude": 1, "tailscale": 1, "redis-cli": 1,
          "gcloud": 2, "az": 2, "vault": 1, "infisical": 1, "op": 1}
+# global flags that take a value, so the value is not read as a subcommand (kubectl -n web logs)
+VALUE_FLAGS = set("-n --namespace -C -c --context -o --output -f --file -p --profile --region -H --host "
+                  "-u --user -e --env --project -l --selector --kubeconfig --config -w --workdir".split())
 SECRET = re.compile(r"(?i)(PRIVATE-TOKEN:\s*|Bearer\s+|token[=:]\s*|passw(?:or)?d[=:]\s*|-p)(['\"]?)[^\s'\"$]{6,}")
 HEREDOC = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?.*?\n.*?\n\1\b", re.S)
-JS_CMD = re.compile(r"\(`((?:\\.|[^`\\])+)`\)|\bcmd\s*:\s*\"((?:\\.|[^\"\\])+)\"")
+_JSQ = r"`((?:\\.|[^`\\])*)`|\"((?:\\.|[^\"\\])*)\"|'((?:\\.|[^'\\])*)'"
+# Codex "exec" tool: a shell command as cmd:<string>, or a string passed to a call: run("mycli ...")
+JS_CMD = re.compile(r"(\bcmd\s*:\s*|\(\s*)(?:" + _JSQ + ")")
 QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
 RAW_OK = re.compile(r"#\s*raw-ok:\s*([^\n]+)")
 STDLIB = set("json sys os re subprocess time datetime collections glob pathlib io csv math itertools "
@@ -98,13 +103,15 @@ def calls(days, project, start=0.0):
                     c = c[-1] if len(c) >= 3 and c[0].endswith("sh") else " ".join(c)
                 cmds = [c] if isinstance(c, str) and c else []
             elif t == "custom_tool_call" and isinstance(p.get("input"), str) and lo <= ts < hi:
-                # Codex "exec" tool: shell commands inside JS, as `...` or cmd:"..."
                 for m in JS_CMD.finditer(p["input"]):
-                    c = m.group(1) or (m.group(2) or "").encode().decode("unicode_escape", "ignore")
-                    if c.strip():
+                    c = m.group(2) if m.group(2) is not None else js_unescape(m.group(3) or m.group(4) or "")
+                    # a call argument counts only when it looks like a command line, not load("c") or split("\n")
+                    if c.strip() and (m.group(1).startswith("cmd") or re.match(r"[\w./~$]\S*\s+\S", c.strip())):
                         cmds.append(c)
             elif t in ("function_call_output", "custom_tool_call_output") and p.get("call_id") in pending:
                 o = p.get("output")
+                if isinstance(o, list):  # [{"type": "input_text", "text": ...}, ...]
+                    o = "".join(x.get("text", "") for x in o if isinstance(x, dict))
                 o = o if isinstance(o, str) else json.dumps(o)
                 for row in pending.pop(p["call_id"]):
                     row["out"] = o
@@ -115,6 +122,11 @@ def calls(days, project, start=0.0):
                                               "out": "", "error": False} for c in cmds]
         for rows in pending.values():
             yield from rows
+
+
+def js_unescape(t):
+    return re.sub(r"\\(u[0-9a-fA-F]{4}|.)", lambda m: chr(int(m.group(1)[1:], 16)) if len(m.group(1)) == 5
+                  else {"n": "\n", "t": "\t", "r": ""}.get(m.group(1), m.group(1)), t)
 
 
 def stamp(ts):
@@ -179,10 +191,15 @@ def shape(p, keep_noise=False, env=None):
         return f"ssh {host} :: {sub or '-'}"
     if prog == "curl":
         url = next((x.strip("'\"") for x in w[1:]
-                    if "://" in x or re.match(r"\$\{?\w+\}?/", x.strip("'\""))), "")
-        url = re.sub(r"\$\{?(\w+)\}?", lambda m: env.get(m.group(1), "$" + m.group(1)), url)
+                    if "://" in x or re.match(r"\$\{?\w+[^/\s]*\}?/", x.strip("'\""))), "")
+        url = re.sub(r"\$\{?(\w+)(?:[^}/]*\})?", lambda m: env.get(m.group(1), "$" + m.group(1)), url)
         meth = re.search(r"-X\s*(\w+)", p)
         meth = meth.group(1) if meth else ("POST" if re.search(r"\s(-d|--data\S*|-F|--form\S*)\s", p) else "GET")
+        if url.startswith("$"):  # root from the environment: keep the variable name and the path
+            var, _, path = url.partition("/")
+            m = re.match(r"(?:api/v\d+/)?([^\s'\"]*)", path)
+            ep = re.sub(r"projects/[^/?]+", "projects/P", m.group(1)).split("?")[0]
+            return f"curl {meth} {var}/" + re.sub(r"/[0-9a-f-]{6,}|/\d+", "/N", "/" + ep).lstrip("/")
         m = re.search(r"/api/v\d+/([^\s'\"]+)", url) or re.search(r"/(v\d+/[^\s'\"]+)", url)
         if m:
             ep = re.sub(r"projects/[^/?]+", "projects/P", m.group(1)).split("?")[0]
@@ -197,10 +214,18 @@ def shape(p, keep_noise=False, env=None):
         sub = [x for x in w[2:] if not x.startswith("-") and re.fullmatch(r"[a-z]+", x)]
         return "docker compose " + (sub[0] if sub else "")
     if prog in ("python", "python3") and len(w) > 1:
-        return prog + " " + (os.path.basename(w[1]) if not w[1].startswith("-") else w[1])
-    n = MULTI.get(prog, 0)
-    sub = [x for x in w[1:] if not x.startswith("-") and re.fullmatch(r"[a-z][\w:-]*", x)][:n]
-    return " ".join([prog] + sub)
+        return "python " + (os.path.basename(w[1]) if not w[1].startswith("-") else w[1])
+    n, sub, skip = MULTI.get(prog, 0), [], False
+    for x in w[1:]:
+        if skip:
+            skip = False
+        elif x.startswith("-"):
+            skip = "=" not in x and x in VALUE_FLAGS
+        elif re.fullmatch(r"[a-z][\w:-]*", x):
+            sub.append(x)
+        if len(sub) >= n:
+            break
+    return " ".join([prog] + sub[:n])
 
 
 def shapes_of(cmd, keep_noise=False):
@@ -210,11 +235,26 @@ def shapes_of(cmd, keep_noise=False):
         sh = shape(p, keep_noise, env)
         if not sh:
             continue
-        if sh in ("python3 -", "python3 -c", "python -c", "python -"):
-            mods = sorted(set(re.findall(r"(?:^|[\s;])(?:import|from)\s+(\w+)", cmd)) - STDLIB)
+        if sh in ("python -", "python -c"):
+            mods = {m.strip() for a, b in re.findall(r"(?m)(?:^|;)\s*import\s+([\w., ]+)|(?:^|;)\s*from\s+([\w.]+)\s+import\b", cmd)
+                    for m in (a.split(",") if a else [b]) if m.strip()}
+            mods = sorted({m.split(".")[0].split(" ")[0] for m in mods} - STDLIB)
             sh += " [" + ",".join(mods[:2]) + "]" if mods else " [stdlib]"
+            paths = re.findall(r"['\"](/[\w.-]+(?:/[\w.-]+)*)", cmd)
+            if paths:  # what the snippet reads: a dir for dated/numbered files, else the file
+                f = paths[0]
+                sh += " " + (os.path.dirname(f) if re.search(r"\d{4}-\d{2}-\d{2}|\d{3,}", os.path.basename(f)) else f)
         out.append((sh, n, p))
     return out
+
+
+def matches(rule, cmd):
+    """True when a command part (heredoc bodies and comments excluded) or its shape matches rule["raw"]
+    and the command does not call rule["tool"]. Shared by hook.py and adopt."""
+    if tool_re(rule["tool"]).search(cmd):
+        return False
+    raw = re.compile(rule["raw"])
+    return any(raw.search(p) or raw.search(sh) for sh, _, p in shapes_of(cmd, True))
 
 
 def tool_re(name):
@@ -280,9 +320,9 @@ def adopt(a):
     rows = list(calls(a.days, a.project))
     print("# per rule: CLI calls | raw calls (excluding raw-ok) | raw-ok | CLI share | tool")
     for r in rules:
-        t, raw = tool_re(r["tool"]), re.compile(r["raw"])
+        t = tool_re(r["tool"])
         used = sum(1 for x in rows if t.search(x["cmd"]))
-        miss = [x for x in rows if raw.search(x["cmd"]) and not t.search(x["cmd"])]
+        miss = [x for x in rows if matches(r, x["cmd"])]
         ok = sum(1 for x in miss if "raw-ok" in x["cmd"])
         n = len(miss) - ok
         codex = sum(1 for x in miss if x["src"] == "codex")
@@ -304,7 +344,8 @@ def review(a):
         print(f"{n} | {k}")
 
     print(f"\n## 2. Drift: {a.tool} calls that failed (changed server, API, path or option)")
-    sub = re.compile(re.escape(a.tool) + r"\s+((?:[a-z][\w-]*\s*){1,2})")
+    # skip leading options and numeric values: mycli --json -n 3 gl jobs -> "gl jobs"
+    sub = re.compile(re.escape(a.tool) + r"(?:\s+(?:-\S+|[^a-z\s]\S*))*\s+((?:[a-z][\w-]*\s*){1,2})")
     fails, used, sample = Counter(), Counter(), {}
     for r in now:
         if not tool.search(r["cmd"]):

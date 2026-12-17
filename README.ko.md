@@ -11,6 +11,9 @@ Cloudflare [Code Mode](https://blog.cloudflare.com/code-mode/)와 Anthropic
 상당 부분을 얻을 수 있습니다. 매번 새로 쓰던 `curl | python -c`, `ssh … docker …`,
 `시크릿 관리자 run … mysql` 같은 긴 명령을, 필요한 필드만 한 줄씩 내는 CLI 명령 하나로 바꾸는 것입니다.
 
+특정 도구에 묶여 있지 않습니다. 후보를 각자의 사용 기록에서 뽑기 때문에, REST API·DB 조회·로그 파일·`kubectl`·
+클라우드 CLI·스크립트 등 실제로 반복하는 것을 CLI가 맡게 됩니다.
+
 한 팀의 도입 사례([case study](skill/code-mode-cli/references/case-study.md))에서는 이틀 만에 다음과 같이 줄었습니다.
 - 도구 호출당 결과 글자: 48% 감소
 - 호출당 출력 토큰: 24% 감소

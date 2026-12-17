@@ -30,7 +30,7 @@ python3 -I $S/mine.py seq --days 14 --top 20   # shapes run back to back: merge 
 - Tokens come from the environment or a secret manager; never print them.
 
 ## 3. Design rules (start from `templates/cli_skeleton.py`)
-- One file, `mycli <area> <verb>` (e.g. `mycli gl mrs -p web`).
+- One file, `mycli <area> <verb>` (e.g. `mycli api mrs -p web`, `mycli db q "SELECT ..."`, `mycli logs errors --day 2026-12-16`).
 - Output: one record per line, fields joined by ` | `, 80 chars per field, `-n` limit with a
   `# more` line when cut, `--json` option. Errors: `ERROR <code> <message>` on stderr, non-zero exit.
 - Safety lives in the code (instead of Code Mode's sandbox):

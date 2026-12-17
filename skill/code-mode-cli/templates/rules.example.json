@@ -1,8 +1,10 @@
 [
-  {"tool": "mycli gl", "raw": "curl[^\\n]*/api/v4/", "block": true,
-   "message": "Use mycli gl for GitLab: mycli gl issues|mrs|issue|mr|pipes|jobs|log; writes: issue-new|mr-new|merge (preview first, then --apply)"},
-  {"tool": "mycli db", "raw": "\\b(mysql|psql)\\b[^\\n]*\\b(SELECT|select)\\b", "block": true,
-   "message": "Use mycli db q --target prod|replica \"SELECT ...\" (read-only session, time limit)"},
-  {"tool": "mycli", "raw": "ssh\\s[^\\n]*docker\\s+(ps|logs)\\b", "block": false,
-   "message": "Container status and logs: mycli ps SERVER|all, mycli logs SERVER CONTAINER --tail N"}
+  {"tool": "mycli api", "raw": "^curl \\w+ (api/|\\$\\w+/)", "block": true,
+   "message": "REST reads go through mycli api: mycli api mrs|mr|pipes|jobs|log (one line per record). Run mycli --help."},
+  {"tool": "mycli db", "raw": "^(sqlite3|psql|mysql)\\b|^python -c? \\[[^]]*(sqlite3|psycopg|pymysql)", "block": true,
+   "message": "Database reads go through mycli db q \"SELECT ...\" (read-only session, row limit, time limit)."},
+  {"tool": "mycli logs", "raw": "^python -c? \\[stdlib\\] /(var/)?log|^jq\\b", "block": false,
+   "message": "Log summaries: mycli logs errors --day YYYY-MM-DD, mycli logs top --field endpoint."},
+  {"tool": "mycli k8s", "raw": "^kubectl (logs|get)", "block": false,
+   "message": "Cluster reads: mycli k8s pods|logs NAME --tail N."}
 ]
