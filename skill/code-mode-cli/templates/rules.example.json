@@ -1,0 +1,8 @@
+[
+  {"tool": "mycli gl", "raw": "curl[^\\n]*/api/v4/", "block": true,
+   "message": "Use mycli gl for GitLab: mycli gl issues|mrs|issue|mr|pipes|jobs|log; writes: issue-new|mr-new|merge (preview first, then --apply)"},
+  {"tool": "mycli db", "raw": "\\b(mysql|psql)\\b[^\\n]*\\b(SELECT|select)\\b", "block": true,
+   "message": "Use mycli db q --target prod|replica \"SELECT ...\" (read-only session, time limit)"},
+  {"tool": "mycli", "raw": "ssh\\s[^\\n]*docker\\s+(ps|logs)\\b", "block": false,
+   "message": "Container status and logs: mycli ps SERVER|all, mycli logs SERVER CONTAINER --tail N"}
+]
