@@ -30,8 +30,25 @@ class Shapes(unittest.TestCase):
     def test_heredoc_length_counts(self):
         cmd = "python3 - <<'EOF'\nimport json\nprint(1)\nEOF"
         (sh, n, _), = mine.shapes_of(cmd)
-        self.assertEqual(sh, "python3 - [stdlib]")
+        self.assertEqual(sh, "python - [stdlib]")
         self.assertGreater(n, len("python3 -"))
+
+    def test_global_flag_values(self):
+        self.assertEqual(shapes("kubectl -n web logs api-1 --tail 5"), ["kubectl logs"])
+        self.assertEqual(shapes("aws --profile dev s3 ls"), ["aws s3 ls"])
+
+    def test_inline_python_reads(self):
+        cmd = "python3 - <<'EOF'\nimport sqlite3\ndb = sqlite3.connect('/data/ops.db')\nprint(db.execute('SELECT 1 FROM orders').fetchall())\nEOF"
+        self.assertEqual(shapes(cmd), ["python - [sqlite3] /data/ops.db"])
+
+    def test_codex_js_forms(self):
+        found = []
+        for js in ['await eval(load("c"))("mycli gl jobs web 1")', "tools.exec_command({cmd:'ls -la /x'})", 'a.split("\\n")']:
+            for m in mine.JS_CMD.finditer(js):
+                c = m.group(2) if m.group(2) is not None else mine.js_unescape(m.group(3) or m.group(4) or "")
+                if m.group(1).startswith("cmd") or mine.re.match(r"[\w./~$]\S*\s+\S", c.strip()):
+                    found.append(c)
+        self.assertEqual(found, ["mycli gl jobs web 1", "ls -la /x"])
 
     def test_noise_dropped(self):
         self.assertEqual(shapes("cd /tmp && ls | grep x && git status"), ["git status"])
@@ -62,6 +79,14 @@ class Hook(unittest.TestCase):
 
     def test_raw_ok_allowed(self):
         self.assertEqual(self.run_hook("curl https://x/api/v4/runners  # raw-ok: no runners cmd", self.RULES), "allow")
+
+    def test_heredoc_text_is_not_a_command(self):
+        cmd = "python3 - <<'EOF'\npattern = 'curl https://x/api/v4/projects'\nEOF"
+        self.assertEqual(self.run_hook(cmd, self.RULES), "allow")
+
+    def test_shape_matches_variable_url(self):
+        rules = [dict(self.RULES[0], raw="^curl \\w+ api/")]
+        self.assertEqual(self.run_hook('H=https://x/api/v4; curl -s "$H/projects/1/jobs"', rules), "deny")
 
     def test_hint_rule_does_not_block(self):
         rules = [dict(self.RULES[0], block=False)]

@@ -12,6 +12,9 @@ In a Claude Code or Codex shell, much of the same gain comes from something simp
 `curl | python -c`, `ssh … docker …` and `secret-manager run … mysql` commands written again in every
 session become one-line commands of a CLI that prints only the fields that matter.
 
+Nothing here is tied to one tool. The candidates come from your own history, so the CLI ends up
+covering whatever you repeat: REST APIs, database queries, log files, `kubectl`, cloud CLIs, scripts.
+
 In one team's rollout ([case study](skill/code-mode-cli/references/case-study.md)) result characters per
 tool call fell 48% and output tokens per call 24% within two days, and the commands the model wrote
 got about 94% shorter.

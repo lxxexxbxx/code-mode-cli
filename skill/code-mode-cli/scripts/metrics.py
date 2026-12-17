@@ -4,7 +4,7 @@
 Usage:
   metrics.py --tool mycli snapshot [--days 2]   save daily metrics of the last N days to ~/.local/share/<tool>/metrics/DAY.json
   metrics.py --tool mycli report --base 2026-12-01:2026-12-13 [--after 2026-12-15:2026-12-21]
-  --raw REGEX: the raw commands the CLI replaces (default: GitLab API curl)
+  --raw REGEX (optional): the raw commands the CLI replaces
 
 Read-only; nothing is sent anywhere. Metrics are computed from the logs when no snapshot exists.
                                       print a before/after comparison of period averages
@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 TZ = datetime.now().astimezone().tzinfo  # local timezone
 HOME = os.path.expanduser("~")
 OUT = None
-RAW_RE = re.compile(r"curl[^\n]*?/api/v4/")
+RAW_RE = None
 CLI_RE = None
 
 
@@ -70,7 +70,7 @@ def scan(days):
                         m["bash"] += 1
                         m["bash_chars"] += len(cmd)
                         m["cli"] += len(CLI_RE.findall(cmd))
-                        m["raw"] += len(RAW_RE.findall(cmd))
+                        m["raw"] += len(RAW_RE.findall(cmd)) if RAW_RE else 0
                 elif c.get("type") == "tool_result":
                     v = c.get("content")
                     m["result_chars"] += len(v) if isinstance(v, str) else len(json.dumps(v, ensure_ascii=False))
@@ -102,7 +102,7 @@ def scan(days):
                 m["bash"] += 1
                 m["bash_chars"] += len(arg)
                 m["cli"] += len(CLI_RE.findall(arg))
-                m["raw"] += len(RAW_RE.findall(arg))
+                m["raw"] += len(RAW_RE.findall(arg)) if RAW_RE else 0
             elif t in ("function_call_output", "custom_tool_call_output"):
                 o = p.get("output") or ""
                 m["result_chars"] += len(o) if isinstance(o, str) else len(json.dumps(o))
@@ -152,7 +152,7 @@ def ratios(m):
         "result chars / tool call": round(m["result_chars"] / tc),
         "avg shell command chars": round(m["bash_chars"] / (m["bash"] or 1)),
         "CLI share (%)": round(100 * m["cli"] / (m["bash"] or 1), 1),
-        "raw command share (%)": round(100 * m["raw"] / (m["bash"] or 1), 1),
+        **({"raw command share (%)": round(100 * m["raw"] / (m["bash"] or 1), 1)} if RAW_RE else {}),
     }
 
 
@@ -160,17 +160,17 @@ def main():
     global OUT, CLI_RE, RAW_RE
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tool", required=True, help="name of the CLI, e.g. mycli")
-    ap.add_argument("--raw", default=r"curl[^\n]*?/api/v4/", help="regex of the raw commands the CLI replaces")
+    ap.add_argument("--raw", default="", help="optional regex of the raw commands the CLI replaces")
     ap.add_argument("--out", default="", help="snapshot folder (default ~/.local/share/<tool>/metrics)")
     sp = ap.add_subparsers(dest="cmd", required=True)
     s = sp.add_parser("snapshot"); s.add_argument("--days", type=int, default=2)
     r = sp.add_parser("report")
     r.add_argument("--base", required=True, help="period before adoption, YYYY-MM-DD:YYYY-MM-DD")
-    r.add_argument("--after", default="2026-12-15:" + (datetime.now(TZ).date() - timedelta(days=1)).isoformat())
+    r.add_argument("--after", default="", help="period after adoption (default: day after --base ends .. yesterday)")
     a = ap.parse_args()
     OUT = os.path.expanduser(a.out) if a.out else os.path.join(HOME, ".local/share", a.tool, "metrics")
     CLI_RE = re.compile(r"(?:^|[\s;&|(\"'`])" + re.escape(a.tool) + r"\s")
-    RAW_RE = re.compile(a.raw)
+    RAW_RE = re.compile(a.raw) if a.raw else None
     os.makedirs(OUT, exist_ok=True)
     if a.cmd == "snapshot":
         today = datetime.now(TZ).date()
@@ -179,6 +179,9 @@ def main():
             json.dump(v, open(os.path.join(OUT, d + ".json"), "w"), ensure_ascii=False)
             print(d, "saved", {k: v[k].get("api_calls", 0) for k in v})
         return
+    if not a.after:
+        start = datetime.fromisoformat(a.base.split(":")[1]).date() + timedelta(days=1)
+        a.after = f"{start}:{datetime.now(TZ).date() - timedelta(days=1)}"
     base, after = load(day_range(a.base)), load(day_range(a.after))
     for src in ("claude", "codex"):
         b, f = ratios(summarize(base)[src]), ratios(summarize(after)[src])
