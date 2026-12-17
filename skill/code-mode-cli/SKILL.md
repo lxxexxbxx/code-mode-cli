@@ -50,6 +50,12 @@ python3 -I $S/mine.py seq --days 14 --top 20   # shapes run back to back: merge 
   banned phrases. Never pass `--apply` while testing.
 
 ## 6. Roll out
+- Install where the agent's shell finds it. Agents run commands in a login shell (Codex: `bash -lc`),
+  which resets an exported PATH, so put the CLI in `~/.local/bin` (or another login-PATH directory) and
+  check with `bash -lc 'command -v mycli'` as the user the agents run as. If agents cannot find the CLI,
+  every session spends calls searching for it and the CLI costs more tokens than it saves.
+- Read paths (repo, `.env`, test directories) from the current directory or the git root, not from the
+  copy the CLI was built in; agents work in other checkouts.
 - One line in `~/.claude/CLAUDE.md`: which raw commands the CLI replaces, plus `mycli --help`.
 - Codex reads `AGENTS.md`, not `CLAUDE.md`. Add the same line there, or Codex keeps using raw commands.
 - Running sessions only know the instructions they started with.
@@ -63,15 +69,16 @@ python3 -I $S/mine.py seq --days 14 --top 20   # shapes run back to back: merge 
 python3 -I $S/mine.py review --tool mycli --days 7     # what to change next
 python3 -I $S/metrics.py --tool mycli report --base <before-range> --after <after-range>
 ```
-`review` prints five sections. Each one maps to a change:
+`review` prints six sections. Each one maps to a change:
 
 | Section | Signal | Change to make |
 | --- | --- | --- |
 | 1. raw-ok reasons | features the CLI lacks | add the command or option |
 | 2. failing CLI calls | `ERROR …` = a server, API or path changed; `error: …` = agents call it differently than designed | fix the config or endpoint; accept the form agents use (alias, positional arg) and improve `--help` |
-| 3. rising raw shapes | new repeated work | wrap it (back to step 1 for that shape) |
+| 3. rising raw shapes | new repeated work; `find -name mycli` or `/full/path/mycli` means agents cannot find the CLI | wrap it (back to step 1 for that shape); fix the install (step 6) |
 | 4. subcommand usage | rarely used commands | merge or drop them to keep `--help` short |
-| 5. rule adoption | raw calls still written | sharpen the CLAUDE.md/AGENTS.md line or the hook message |
+| 5. discovery cost | `--help` calls per session | each one is a model turn that resends the whole context; list the commands (one line each) in CLAUDE.md/AGENTS.md instead of "run --help first" |
+| 6. rule adoption | raw calls still written | sharpen the CLAUDE.md/AGENTS.md line or the hook message |
 
 - Change the CLI in small steps: keep old names working as aliases, re-run step 5, then update the
   CLAUDE.md/AGENTS.md line and the hook rules together.

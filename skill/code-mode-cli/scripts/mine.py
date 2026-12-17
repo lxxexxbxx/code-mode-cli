@@ -38,6 +38,8 @@ HEREDOC = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?.*?\n.*?\n\1\b", re.S)
 _JSQ = r"`((?:\\.|[^`\\])*)`|\"((?:\\.|[^\"\\])*)\"|'((?:\\.|[^'\\])*)'"
 # Codex "exec" tool: a shell command as cmd:<string>, or a string passed to a call: run("mycli ...")
 JS_CMD = re.compile(r"(\bcmd\s*:\s*|\(\s*)(?:" + _JSQ + ")")
+JS_STORE = re.compile(r"\bstore\(\s*[\"'](\w+)[\"']\s*,\s*(?:" + _JSQ + ")")
+JS_LOAD = re.compile(r"\bcmd\s*:\s*load\(\s*[\"'](\w+)[\"']\s*\)\s*\+\s*(?:" + _JSQ + ")")
 QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
 RAW_OK = re.compile(r"#\s*raw-ok:\s*([^\n]+)")
 STDLIB = set("json sys os re subprocess time datetime collections glob pathlib io csv math itertools "
@@ -82,7 +84,7 @@ def calls(days, project, start=0.0):
     for f in sorted(glob.glob(f"{HOME}/.codex/sessions/**/*.jsonl", recursive=True)):
         if os.path.getmtime(f) < lo:
             continue
-        pending = {}
+        pending, stored = {}, {}
         for line in open(f, errors="ignore"):
             if "_call" not in line:
                 continue
@@ -102,7 +104,15 @@ def calls(days, project, start=0.0):
                 if isinstance(c, list):
                     c = c[-1] if len(c) >= 3 and c[0].endswith("sh") else " ".join(c)
                 cmds = [c] if isinstance(c, str) and c else []
-            elif t == "custom_tool_call" and isinstance(p.get("input"), str) and lo <= ts < hi:
+            elif t == "custom_tool_call" and isinstance(p.get("input"), str):
+                # Codex keeps command prefixes across calls: store("db", "mysql ... -e "), then cmd: load("db") + "SQL"
+                for m in JS_STORE.finditer(p["input"]):
+                    stored[m.group(1)] = js_literal(m)
+                if not lo <= ts < hi:
+                    continue
+                for m in JS_LOAD.finditer(p["input"]):
+                    if m.group(1) in stored:
+                        cmds.append(stored[m.group(1)] + js_literal(m))
                 for m in JS_CMD.finditer(p["input"]):
                     c = m.group(2) if m.group(2) is not None else js_unescape(m.group(3) or m.group(4) or "")
                     # a call argument counts only when it looks like a command line, not load("c") or split("\n")
@@ -122,6 +132,11 @@ def calls(days, project, start=0.0):
                                               "out": "", "error": False} for c in cmds]
         for rows in pending.values():
             yield from rows
+
+
+def js_literal(m):
+    """The string literal in groups 2-4 of a JS_STORE/JS_LOAD match: backtick text as is, quotes unescaped."""
+    return m.group(2) if m.group(2) is not None else js_unescape(m.group(3) or m.group(4) or "")
 
 
 def js_unescape(t):
@@ -373,8 +388,19 @@ def review(a):
     print(f"\n## 4. {a.tool} subcommand usage (rarely used ones are candidates to drop or merge)")
     for k, n in used.most_common():
         print(f"{n} | {a.tool} {k}")
+    print(f"\n## 5. Discovery cost: calls spent learning {a.tool} instead of using it")
+    help_re = re.compile(re.escape(a.tool) + r"(?:\s+[\w-]+)*\s+(?:--help|-h)\b|^\s*" + re.escape(a.tool) + r"\s*$|-name\s+['\"]?" + re.escape(a.tool))
+    per, helps = Counter(), Counter()
+    for r in now:
+        if tool.search(r["cmd"]) or a.tool in r["cmd"]:
+            per[r["session"]] += 1
+            if any(help_re.search(x) for x in r["cmd"].splitlines()):
+                helps[r["session"]] += 1
+    n = len(per) or 1
+    print(f"{sum(helps.values())}/{sum(per.values())} calls | {len(helps)}/{len(per)} sessions | {sum(helps.values()) / n:.1f} per session"
+          " | above ~0.5 per session: put the command list in CLAUDE.md/AGENTS.md instead of 'run --help first'")
     if a.rules and load_rules(a.rules):
-        print("\n## 5. Rule adoption")
+        print("\n## 6. Rule adoption")
         adopt(a)
 
 
