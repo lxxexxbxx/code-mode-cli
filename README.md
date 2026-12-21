@@ -8,7 +8,7 @@
 git clone https://github.com/lxxexxbxx/code-mode-cli.git && ./code-mode-cli/install.sh
 ```
 
-Before: what an agent writes in every session (~620 characters, and often the whole JSON comes back)
+Before: what an agent writes in every session (276 characters here; the median in the case study was 621, and unfiltered calls return the whole JSON)
 
 ```bash
 curl -s -H "PRIVATE-TOKEN: $TOKEN" "$GITLAB/api/v4/projects/11/merge_requests/774" \

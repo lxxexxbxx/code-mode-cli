@@ -8,7 +8,7 @@
 git clone https://github.com/lxxexxbxx/code-mode-cli.git && ./code-mode-cli/install.sh
 ```
 
-전: 에이전트가 세션마다 새로 쓰는 명령 (약 620자, 걸러 내지 않으면 JSON 전체가 돌아옴)
+전: 에이전트가 세션마다 새로 쓰는 명령 (이 예시는 276자, 사례의 중앙값은 621자. 걸러 내지 않으면 JSON 전체가 돌아옴)
 
 ```bash
 curl -s -H "PRIVATE-TOKEN: $TOKEN" "$GITLAB/api/v4/projects/11/merge_requests/774" \
