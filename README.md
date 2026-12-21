@@ -2,6 +2,26 @@
 
 [한국어](README.ko.md)
 
+**In one team's rollout: result size per tool call −48%, output tokens per call −24%, commands the model writes −94%, within two days.**
+
+```bash
+git clone https://github.com/lxxexxbxx/code-mode-cli.git && ./code-mode-cli/install.sh
+```
+
+Before: what an agent writes in every session (~620 characters, and often the whole JSON comes back)
+
+```bash
+curl -s -H "PRIVATE-TOKEN: $TOKEN" "$GITLAB/api/v4/projects/11/merge_requests/774" \
+  | python3 -c 'import json,sys; d=json.load(sys.stdin); p=d.get("head_pipeline") or {}; print(d["iid"], d["state"], p.get("status"), d["source_branch"], "->", d["target_branch"], d["title"])'
+```
+
+After: one command of a CLI built from your own history (~35 characters, one line back)
+
+```text
+$ mycli gl mr web 774
+!774 opened pipeline=success work/fix/123 -> develop "fix: keep empty rows (#123)"
+```
+
 A Claude Code skill that turns the shell commands your agents keep rewriting into a small CLI,
 makes the agents use it, and keeps the CLI in step with how it is actually used.
 

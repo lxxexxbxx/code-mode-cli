@@ -2,6 +2,26 @@
 
 [English](README.md)
 
+**한 팀의 도입 사례: 이틀 만에 도구 호출당 결과 크기 −48%, 호출당 출력 토큰 −24%, 모델이 쓰는 명령 길이 −94%.**
+
+```bash
+git clone https://github.com/lxxexxbxx/code-mode-cli.git && ./code-mode-cli/install.sh
+```
+
+전: 에이전트가 세션마다 새로 쓰는 명령 (약 620자, 걸러 내지 않으면 JSON 전체가 돌아옴)
+
+```bash
+curl -s -H "PRIVATE-TOKEN: $TOKEN" "$GITLAB/api/v4/projects/11/merge_requests/774" \
+  | python3 -c 'import json,sys; d=json.load(sys.stdin); p=d.get("head_pipeline") or {}; print(d["iid"], d["state"], p.get("status"), d["source_branch"], "->", d["target_branch"], d["title"])'
+```
+
+후: 자기 사용 기록으로 만든 CLI 명령 하나 (약 35자, 결과 한 줄)
+
+```text
+$ mycli gl mr web 774
+!774 opened pipeline=success work/fix/123 -> develop "fix: keep empty rows (#123)"
+```
+
 에이전트가 세션마다 다시 짜는 셸 명령을 작은 CLI로 묶고, 에이전트가 그 CLI를 쓰게 만들고,
 실제 사용 기록에 맞춰 CLI를 계속 고쳐 나가게 하는 Claude Code 스킬입니다.
 
